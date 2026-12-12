@@ -1,5 +1,5 @@
 ---
-mode:agent
+agent: agent
 description: Cria a especificação (oQUE e o por quê) de uma feature, sem código.
 ---
 Escreva uma ESPECIFICAÇÃO para a feature descrita a seguir:
