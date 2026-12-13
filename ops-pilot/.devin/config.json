@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Exec(npm run)",
+      "Exec(npm run test)",
+      "Exec(npm test)",
+      "Exec(npx tsc)",
+      "Exec(node)",
+      "Exec(git status)",
+      "Exec(git diff)",
+      "Exec(git add)",
+      "Exec(git commit)"
+    ],
+    "deny": [
+      "Exec(sudo)",
+      "Exec(git push *--force*)",
+      "Exec(git push *-f*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Exec(*.env*)"
+    ],
+    "ask": [
+      "Exec(rm)",
+      "Exec(git push)"
+    ]
+  }
+}
