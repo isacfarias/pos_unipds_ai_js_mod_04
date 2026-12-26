@@ -1,0 +1,15 @@
+Primeiro atualize a constitution do projeto, pois vamos utilizar o sqlite ao inves de um banco relacional tradicional.
+
+/speckit.specify Persistência real de operações:
+- SqliteOpsStore (src/store/sqlite-ops-store.ts) implmenta integração na Interface OpsStore(ou equivalente) existente via node:sqlite (DatabaseSync);
+ caminho em OPSPILIOT_DB (default ./data/opspilot.db); ":memory:" nos testes;
+- 4 tabelas - services, alerts, incidents, runbooks - espelham os tipos atuais do dominio (incidents ganham resolved_at e summary, anuláveis); DDL idempotente
+no construtor; CHECK em todo campo de dominio fechado (tier, severity, status);
+- seed idempotente = cenário Mercadinho do Mock (5 serviços, 6 alertas: 3 firing, 3 resolved, runbooks de checkout /payments/auth);
+- prepared statements em toda query; Sem SQL concatenado;
+- tools novas: list_incidents(status open | resolved | all, default open) e consultar_runbook(service) - descrição pelas 6 regras
+- composição injeta o SqliteOpsStore; mock in memory fica apenas para testes e para o bench (cenarios possam ser reproduzidos);
+- data/ add no .giIgnore;
+- revisar descrições de src/agents/tools.ts pelas 6 regras (divida do open_incident: quando usar; .describe() em todo campo; enums);
+- testes ":memory:" seed, abrir/listar/resolver, filtros e CHECKS; tests das tools existentes passam a rodar sobre ":memory:"
+

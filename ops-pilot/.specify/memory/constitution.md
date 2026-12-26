@@ -14,10 +14,10 @@ Princípios não negociáveis que toda spec, plano, tarefa e código seguem.
 ## Stack obrigatória
 Node.js 22 LTS, TypeScript ESM (`"type": "module"`, `strict: true`), Zod, LangChain (`@langchain/core`, `@langchain/openai`) e LangGraph (`@langchain/langgraph`) sobre OpenRouter; testes com `node:test` via `tsx` e verificação de tipos com `tsc --noEmit`. Express é o framework HTTP do projeto quando houver interface HTTP.
 
-**Armazenamento faseado:** a entrega inicial DEVE usar `MemoryStore` volátil, acessado por `StorePort`, com instâncias isoladas por execução. PostgreSQL/Sequelize DEVE ser adotado posteriormente como armazenamento principal; após essa adoção, `MemoryStore` DEVE ficar dedicado a mocks e testes. Não DEVE haver fallback automático do banco para memória nem migração automática dos dados voláteis.
+**Armazenamento SQLite:** a persistência principal DEVE usar SQLite via `node:sqlite` (`DatabaseSync`), sem ORM nem driver externo, acessado pela porta de store existente (ex.: `StorePort`/`OpsStore`). O caminho do banco vem de variável de ambiente (ex.: `OPSPILOT_DB`), com `:memory:` reservado a testes. Toda query DEVE usar prepared statements — SQL concatenado é proibido. O `MemoryStore` DEVE ficar dedicado a mocks, testes e benchmarks reproduzíveis. Não DEVE haver fallback automático do banco para memória nem migração automática dos dados voláteis.
 
 ## Governance
 
 Emendas exigem documentação e aprovação explícita; esta constituição prevalece sobre práticas divergentes. Versionamento semântico: MAJOR remove ou redefine princípios, MINOR adiciona ou expande seções, PATCH esclarece redação.
 
-**Version**: 1.0.0 | **Ratified**: TODO(RATIFICATION_DATE) | **Last Amended**: 2026-12-12
+**Version**: 2.0.0 | **Ratified**: TODO(RATIFICATION_DATE) | **Last Amended**: 2026-12-26
