@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { createPlanAndExecuteStrategy } from "../agents/plan-and-execute.js";
 import { createReactStrategy } from "../agents/react.js";
+import { withReflection } from "../agents/reflection.js";
 import { formatTrace } from "../agents/trace.js";
 import { createModel } from "../agents/model.js";
 import { createOpsTools } from "../agents/tools.js";
@@ -18,11 +19,33 @@ import { OperationalService } from "../services/operational-service.js";
 // limite, 2 uso/config inválidos, 130 cancelamento explícito (Ctrl+C ou
 // sinal injetado já abortado). Segundo SIGINT sai imediatamente.
 
-const USAGE = `uso: npm run arena -- "input" [--strategies react,plan-and-execute] [--max-iterations N]
+const USAGE = `uso: npm run arena -- "input" [--strategies react,plan-and-execute,reflect:react,reflect:plan-and-execute] [--max-iterations N]
   posicional           texto do pedido (obrigatório)
-  --strategies         react e/ou plan-and-execute (padrão: ambas)
+  --strategies         react, plan-and-execute e variantes reflect:* (padrão: bases)
   --max-iterations     inteiro positivo (padrão: 16; alias: --max-interations)
   --help               esta mensagem`;
+
+export interface ArenaStrategyDeps {
+  makeModel: import("../agents/contracts.js").BudgetedModelFactory;
+  tools: import("@langchain/core/tools").DynamicStructuredTool[];
+  maxIterations: number;
+  signal?: AbortSignal;
+}
+
+// Despacho de nomes (contracts/reflection.md §8): reflect:<base> envolve a
+// estratégia base com withReflection; nomes base seguem inalterados.
+export function createArenaStrategy(
+  name: string,
+  deps: ArenaStrategyDeps,
+): ReasoningStrategy {
+  if (name.startsWith("reflect:")) {
+    const base = createArenaStrategy(name.slice("reflect:".length), deps);
+    return withReflection(base, deps);
+  }
+  return name === "react"
+    ? createReactStrategy(deps)
+    : createPlanAndExecuteStrategy(deps);
+}
 
 export interface ArenaControllerDeps {
   print?: (line: string) => void;
@@ -108,16 +131,13 @@ export async function runArena(
         createId: () => randomUUID(),
         now: () => new Date(),
       });
-      const strategyDeps = {
-        makeModel: (budget: import("../agents/budget.js").BudgetController, signal?: AbortSignal) =>
-          createModel({ budget, signal, env }),
+      const strategyDeps: ArenaStrategyDeps = {
+        makeModel: (budget, signal) => createModel({ budget, signal, env }),
         tools: createOpsTools(service),
         maxIterations: args.maxIterations,
         signal: ctx.signal,
       };
-      return name === "react"
-        ? createReactStrategy(strategyDeps)
-        : createPlanAndExecuteStrategy(strategyDeps);
+      return createArenaStrategy(name, strategyDeps);
     });
 
   try {

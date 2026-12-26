@@ -22,6 +22,7 @@ import {
   type BudgetedModelFactory,
   type ReasoningResult,
   type ReasoningStrategy,
+  type RunContext,
   type StrategyDeps,
 } from "./contracts.js";
 import { classifyRunError, collectMessages, finalizeResult } from "./react.js";
@@ -148,6 +149,9 @@ export interface PlanExecuteDeps extends StrategyDeps {
   makeModel: BudgetedModelFactory;
   tools: DynamicStructuredTool[];
   maxIterations: number;
+  // false desativa o replanner: executor encadeia passos até esgotar o
+  // plano e a resposta é o resumo do último passo (uso do bench --no-replanner).
+  replanner?: boolean;
 }
 
 const PLANNER_PROMPT = `Você é o planner do OpsPilot, copiloto de plantão. Crie um plano com no máximo ${MAX_PLAN_STEPS} passos curtos para atender ao pedido usando as ferramentas: list_alerts(status), open_incident(title, service, severity), resolve_incident(id). Responda SOMENTE com um objeto JSON {"steps": ["passo 1", "passo 2"]} ou {"steps": []} se nenhuma ação for necessária.`;
@@ -238,34 +242,44 @@ export function createPlanAndExecuteStrategy(
 
   return {
     name: "plan-and-execute",
-    async run(rawInput: string): Promise<ReasoningResult> {
+    async run(rawInput: string, ctx?: RunContext): Promise<ReasoningResult> {
       const startedAt = now();
       const collector = new TraceCollector();
       const input = strategyInputSchema.parse(rawInput);
-      const budget = new BudgetController(deps.maxIterations);
+      const budget = ctx?.budget ?? new BudgetController(deps.maxIterations);
       const model = deps.makeModel(budget, deps.signal);
       const graphNodes = nodes(collector, model);
-      const graph = new StateGraph(PlanAnnotation)
+      const useReplanner = deps.replanner !== false;
+      const builder = new StateGraph(PlanAnnotation)
         .addNode("planner", graphNodes.planner)
         .addNode("executor", graphNodes.executor)
-        .addNode("replanner", graphNodes.replanner)
         .addEdge(START, "planner")
         .addConditionalEdges(
           "planner",
           (state: PlanGraphState) =>
             state.remainingSteps.length === 0 ? "end" : "executor",
           { executor: "executor", end: END },
-        )
-        .addEdge("executor", "replanner")
-        .addConditionalEdges(
-          "replanner",
-          (state: PlanGraphState) =>
-            state.answer !== null || state.remainingSteps.length === 0
-              ? "end"
-              : "executor",
-          { executor: "executor", end: END },
-        )
-        .compile();
+        );
+      const graph = (
+        useReplanner
+          ? builder
+              .addNode("replanner", graphNodes.replanner)
+              .addEdge("executor", "replanner")
+              .addConditionalEdges(
+                "replanner",
+                (state: PlanGraphState) =>
+                  state.answer !== null || state.remainingSteps.length === 0
+                    ? "end"
+                    : "executor",
+                { executor: "executor", end: END },
+              )
+          : builder.addConditionalEdges(
+              "executor",
+              (state: PlanGraphState) =>
+                state.remainingSteps.length === 0 ? "end" : "executor",
+              { executor: "executor", end: END },
+            )
+      ).compile();
 
       try {
         const final = await graph.invoke(
@@ -275,7 +289,8 @@ export function createPlanAndExecuteStrategy(
         const answer =
           typeof final.answer === "string" && final.answer.trim().length > 0
             ? final.answer
-            : "Plano encerrado sem ações necessárias.";
+            : (final.completedSteps.at(-1)?.result ??
+              "Plano encerrado sem ações necessárias.");
         return finalizeResult(
           collector,
           "completed",

@@ -35,6 +35,28 @@ describe("parseArenaArgs", () => {
     );
   });
 
+  it("--strategies aceita variantes reflect:*; default segue nas bases", () => {
+    assert.deepEqual(
+      parse(["x", "--strategies", "reflect:react"]).strategies,
+      ["reflect:react"],
+    );
+    assert.deepEqual(
+      parse(["x", "--strategies", "reflect:plan-and-execute"]).strategies,
+      ["reflect:plan-and-execute"],
+    );
+    assert.deepEqual(
+      parse(["x", "--strategies", "react,reflect:react"]).strategies,
+      ["react", "reflect:react"],
+    );
+    assert.deepEqual(parse(["x"]).strategies, ["react", "plan-and-execute"]);
+  });
+
+  it("--strategies rejeita prefixo reflect: com base desconhecida", () => {
+    for (const bad of ["reflect:bogus", "reflect:", "reflect", "reflect:react:react"]) {
+      assert.throws(() => parse(["x", "--strategies", bad]), ValidationError, bad);
+    }
+  });
+
   it("--strategies remove espaços e rejeita vazios/desconhecidos/duplicados", () => {
     assert.deepEqual(
       parse(["x", "--strategies", " react , plan-and-execute "]).strategies,

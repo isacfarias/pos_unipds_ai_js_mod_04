@@ -4,8 +4,24 @@ import { promisify } from "node:util";
 import { describe, it } from "node:test";
 
 import type { ReasoningResult } from "../agents/contracts.js";
+import { instrumentModel } from "../agents/model.js";
 import type { StorePort } from "../models/store.js";
-import { runArena, type ArenaControllerDeps } from "./arena-controller.js";
+import { MemoryStore } from "../models/memory-store.js";
+import { freshFixtures } from "../seed/fixtures.js";
+import { OperationalService } from "../services/operational-service.js";
+import { createOpsTools } from "../agents/tools.js";
+import {
+  FakeChatModel,
+  fixedClock,
+  sequentialUuids,
+  type FakeStep,
+} from "../testing/fake-model.js";
+import {
+  createArenaStrategy,
+  runArena,
+  type ArenaControllerDeps,
+  type ArenaStrategyDeps,
+} from "./arena-controller.js";
 
 // T038 — controller da arena: header volátil, saída por estratégia, exit
 // codes 0/1/2/130, SIGINT/SIGINT duplo e cancelamento injetado.
@@ -194,6 +210,98 @@ describe("runArena (US3)", () => {
     assert.throws(() => sigintHandlers[0]?.(), /exit 130/);
     assert.deepEqual(exits, [130]);
     assert.equal(await promise, 130); // comparação cancelada → 130
+  });
+});
+
+describe("runArena — variantes reflect:* (US3)", () => {
+  it("reflect:react executa com seção e métricas próprias na saída", async () => {
+    const { deps, lines } = harness({
+      "reflect:react": () => okResult("refletida"),
+    });
+    const code = await runArena(
+      ["x", "--strategies", "reflect:react"],
+      deps,
+    );
+    const out = lines.join("\n");
+    assert.equal(code, 0);
+    assert.match(out, /== reflect:react ==/);
+    assert.match(out, /refletida/);
+  });
+
+  it("combinação base + reflect:* preserva ordem e execuções independentes", async () => {
+    const { deps, lines } = harness({
+      react: () => okResult("base"),
+      "reflect:react": () => ({ ...okResult("refletida"), metrics: { llmCalls: 4, latencyMs: 9 } }),
+      "reflect:plan-and-execute": () => okResult("refletida-p"),
+    });
+    const code = await runArena(
+      ["x", "--strategies", "react,reflect:react,reflect:plan-and-execute"],
+      deps,
+    );
+    const out = lines.join("\n");
+    assert.equal(code, 0);
+    assert.ok(out.indexOf("== react ==") < out.indexOf("== reflect:react =="));
+    assert.ok(
+      out.indexOf("== reflect:react ==") <
+        out.indexOf("== reflect:plan-and-execute =="),
+    );
+    assert.match(out, /llmCalls=4/); // métricas agregadas da variante
+  });
+});
+
+describe("createArenaStrategy — despacho reflect:*", () => {
+  async function fakeDeps(steps: FakeStep[]) {
+    const store = new MemoryStore();
+    await store.applyFixtures(freshFixtures());
+    const service = new OperationalService(store, {
+      createId: sequentialUuids(),
+      now: fixedClock(),
+    });
+    const fake = new FakeChatModel(steps);
+    const deps: ArenaStrategyDeps = {
+      makeModel: (budget, signal) => instrumentModel(fake, budget, signal),
+      tools: createOpsTools(service),
+      maxIterations: 16,
+    };
+    return { deps, fake };
+  }
+
+  it("reflect:react envolve a base com reflexão real (fake, sem rede)", async () => {
+    const { deps } = await fakeDeps([
+      { kind: "message", content: "resposta base" },
+      {
+        kind: "message",
+        content: JSON.stringify({ approved: false, feedback: "incompleta" }),
+      },
+      { kind: "message", content: "resposta revisada" },
+      {
+        kind: "message",
+        content: JSON.stringify({ approved: true, feedback: "" }),
+      },
+    ]);
+    const strategy = createArenaStrategy("reflect:react", deps);
+    const result = await strategy.run("pedido");
+
+    assert.equal(result.status, "completed");
+    assert.equal(result.answer, "resposta revisada");
+    assert.equal(result.trace.filter((e) => e.type === "critique").length, 2);
+    assert.equal(result.metrics.llmCalls, 4); // 1 base + 2 críticos + 1 regen
+  });
+
+  it("reflect:plan-and-execute resolve a base planejada", async () => {
+    const { deps } = await fakeDeps([
+      { kind: "message", content: '{"steps": []}' }, // planner: plano vazio
+      {
+        kind: "message",
+        content: JSON.stringify({ approved: true, feedback: "" }),
+      },
+    ]);
+    const strategy = createArenaStrategy("reflect:plan-and-execute", deps);
+    const result = await strategy.run("pedido");
+
+    assert.equal(result.status, "completed");
+    assert.equal(result.trace[0]?.type, "plan");
+    assert.equal(result.trace.filter((e) => e.type === "critique").length, 1);
   });
 });
 

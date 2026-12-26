@@ -13,10 +13,19 @@ import type {
 // toolCallId/mensagem e exactly-once para o evento terminal answer.
 
 export class TraceCollector {
-  private readonly events: TraceEvent[] = [];
+  private readonly events: TraceEvent[];
   private readonly seenActions = new Set<string>();
   private readonly seenObservations = new Set<string>();
   private answered = false;
+
+  // Eventos iniciais (ex.: trace da base num run decorado) continuam o seq.
+  constructor(initialEvents: readonly TraceEvent[] = []) {
+    this.events = initialEvents.map((event) => ({ ...event }));
+    for (const event of this.events) {
+      if (event.type === "action") this.seenActions.add(event.toolCallId);
+      if (event.type === "observation") this.seenObservations.add(event.toolCallId);
+    }
+  }
 
   private push<T extends Omit<TraceEvent, "seq">>(event: T): void {
     this.events.push({

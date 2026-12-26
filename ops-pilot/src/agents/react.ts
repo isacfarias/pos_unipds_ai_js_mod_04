@@ -22,6 +22,7 @@ import {
   type BudgetedModelFactory,
   type ReasoningResult,
   type ReasoningStrategy,
+  type RunContext,
   type RunStatus,
   type StrategyDeps,
 } from "./contracts.js";
@@ -117,7 +118,7 @@ export function classifyRunError(error: unknown, signal?: AbortSignal): RunStatu
   return "failed";
 }
 
-const LOCAL_FAILURE_ANSWERS: Record<RunStatus, string> = {
+export const LOCAL_FAILURE_ANSWERS: Record<RunStatus, string> = {
   completed: "",
   iteration_limit: "Execução encerrada: limite de chamadas ao modelo atingido.",
   step_limit: "Execução encerrada: limite de passos do plano atingido.",
@@ -161,11 +162,11 @@ export function createReactStrategy(deps: ReactStrategyDeps): ReasoningStrategy 
   const now = deps.now ?? (() => performance.now());
   return {
     name: "react",
-    async run(rawInput: string): Promise<ReasoningResult> {
+    async run(rawInput: string, ctx?: RunContext): Promise<ReasoningResult> {
       const startedAt = now();
       const collector = new TraceCollector();
       const input = strategyInputSchema.parse(rawInput); // borda: ValidationError
-      const budget = new BudgetController(deps.maxIterations);
+      const budget = ctx?.budget ?? new BudgetController(deps.maxIterations);
       const model = deps.makeModel(budget, deps.signal);
       try {
         const agent = createAgent({ model, tools: deps.tools });

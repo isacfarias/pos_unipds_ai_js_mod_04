@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { BudgetController } from "./budget.js";
+
 // Contrato comum de estratégias (contracts §1–2). Trace contém apenas
 // informação operacional pública — nunca raciocínio privado do provedor.
 
@@ -96,7 +98,14 @@ export type BudgetedModelFactory = (
   signal?: AbortSignal,
 ) => import("@langchain/core/language_models/chat_models").BaseChatModel;
 
+// Uso interno do decorador (feature 002): quando ctx.budget vem definido, a
+// estratégia usa esse controlador em vez de criar um por maxIterations —
+// assim base + críticos + regenerações dividem o mesmo orçamento do run.
+export interface RunContext {
+  budget?: BudgetController;
+}
+
 export interface ReasoningStrategy {
   readonly name: string;
-  run(input: string): Promise<ReasoningResult>;
+  run(input: string, ctx?: RunContext): Promise<ReasoningResult>;
 }

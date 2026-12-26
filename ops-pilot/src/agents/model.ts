@@ -91,6 +91,20 @@ export function instrumentModel<M extends BaseChatModel>(
   if (tagged[INSTRUMENTED]) return model;
   tagged[INSTRUMENTED] = true;
 
+  // Derivações do modelo (bindTools, withStructuredOutput, subagentes)
+  // clonam via withConfig — o clone sairia desinstrumentado. Embrulhamos
+  // withConfig para re-instrumentar qualquer modelo derivado; a guarda
+  // de idempotência evita reprocessamento.
+  const originalWithConfig = model.withConfig?.bind(model);
+  if (originalWithConfig) {
+    (model as { withConfig: unknown }).withConfig = (config: unknown) => {
+      const derived = originalWithConfig(config as never) as M;
+      return typeof (derived as { _generate?: unknown })._generate === "function"
+        ? instrumentModel(derived, budget, signal)
+        : derived;
+    };
+  }
+
   // bindTools pode clonar o modelo (ex.: ChatOpenAI usa withConfig): o clone
   // sai desinstrumentado. Reenvolvemos o resultado para manter orçamento,
   // timeout e sinal em qualquer modelo derivado.

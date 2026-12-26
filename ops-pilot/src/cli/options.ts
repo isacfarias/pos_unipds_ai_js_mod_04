@@ -7,7 +7,14 @@ import { DEFAULT_MAX_ITERATIONS } from "../agents/contracts.js";
 // --max-iterations com alias literal --max-interations e --help.
 // Nenhuma configuração de modelo é lida aqui — uso inválido falha cedo.
 
-const STRATEGY_NAMES = ["react", "plan-and-execute"] as const;
+// Bases executam por padrão; variantes reflect:* só quando solicitadas
+// (contracts/reflection.md §8).
+const BASE_STRATEGY_NAMES = ["react", "plan-and-execute"] as const;
+const STRATEGY_NAMES = [
+  ...BASE_STRATEGY_NAMES,
+  "reflect:react",
+  "reflect:plan-and-execute",
+] as const;
 export type StrategyName = (typeof STRATEGY_NAMES)[number];
 
 export type ArenaArgs =
@@ -83,7 +90,7 @@ export function parseArenaArgs(argv: readonly string[]): ArenaArgs {
 
 function parseStrategies(value: string | boolean | undefined): StrategyName[] {
   if (value === undefined) {
-    return [...STRATEGY_NAMES];
+    return [...BASE_STRATEGY_NAMES];
   }
   const names = String(value).split(",").map((name) => name.trim());
   if (names.some((name) => name.length === 0)) {

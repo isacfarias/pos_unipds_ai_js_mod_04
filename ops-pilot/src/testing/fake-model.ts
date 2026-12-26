@@ -9,7 +9,8 @@ import {
   type BindToolsInput,
 } from "@langchain/core/language_models/chat_models";
 import type { BaseLanguageModelInput } from "@langchain/core/language_models/base";
-import type { Runnable } from "@langchain/core/runnables";
+import { RunnableLambda, type Runnable } from "@langchain/core/runnables";
+import type { SerializableSchema } from "@langchain/core/utils/standard_schema";
 import type { ChatResult } from "@langchain/core/outputs";
 import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
 import type { ToolCall } from "@langchain/core/messages/tool";
@@ -51,6 +52,32 @@ export class FakeChatModel extends BaseChatModel<BaseChatModelCallOptions> {
       AIMessageChunk,
       BaseChatModelCallOptions
     >;
+  }
+
+  // Structured output fake: invoca o próprio modelo e valida o JSON do
+  // conteúdo com o schema recebido — os roteiros usam `kind: "message"`
+  // com content JSON, igual ao caminho real de extração.
+  withStructuredOutput<RunOutput extends Record<string, any> = Record<string, any>>(
+    outputSchema: SerializableSchema<RunOutput>,
+  ): Runnable<BaseLanguageModelInput, RunOutput> {
+    const schema = outputSchema as unknown as {
+      parse: (value: unknown) => RunOutput;
+    };
+    return RunnableLambda.from(async (input: BaseLanguageModelInput) => {
+      const message = await this.invoke(input);
+      const content = message.content;
+      const text =
+        typeof content === "string"
+          ? content
+          : content
+              .map((block) => (typeof block === "string" ? block : ""))
+              .join("");
+      const match = text.match(/\{[\s\S]*\}/);
+      if (!match) {
+        throw new Error("FakeChatModel: structured output is not JSON");
+      }
+      return schema.parse(JSON.parse(match[0]));
+    }) as unknown as Runnable<BaseLanguageModelInput, RunOutput>;
   }
 
   async _generate(
