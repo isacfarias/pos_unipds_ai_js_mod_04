@@ -1,0 +1,4 @@
+/speckit.specfy POST /chat em src/http/server.ts (ou padrão express); body {message, strategy?, reflect?} validando com zod; default react.
+200 {ansewer, trace, metrics}; 400 body invalido (invalido issues do zod); 422 estrategia desconecida; timeout 180s -> 504. 
+Registry em src/agents/intex.ts (nome -> estrategia; reflact aplica withReflection).
+Teste de Integração com estrategia fake deterministica, sem rede;

@@ -1,0 +1,7 @@
+curl -s localhost:3000/chat -X POST -H "Content-Type: application/json" \
+-d '{"message": "liste alertas ativos"}' | jq '{answer, llCalls: .metrics.llmCalls}'
+
+--------------------------------------------------------------------------------------
+
+curl -s localhost:3000/chat -X POST -H "Content-Type: application/json" \
+-d '{"message": "abra um incidente sev2 para o catalog", "strategy": "react", "reflect": true}' | jq '{answer, llCalls: .metrics.llmCalls}'
