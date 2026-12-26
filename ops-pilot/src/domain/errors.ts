@@ -77,6 +77,12 @@ export class StepLimitError extends DomainError {
   }
 }
 
+export class UnknownStrategyError extends DomainError {
+  constructor(name: string) {
+    super("STRATEGY_NOT_FOUND", `unknown strategy: ${name}`);
+  }
+}
+
 export class ExecutionCancelledError extends DomainError {
   constructor(message = "execution cancelled") {
     super("EXECUTION_CANCELLED", message);

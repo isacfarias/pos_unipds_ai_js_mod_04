@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx --env-file-if-exists=.env src/index.ts",
+    "dev": "tsx --env-file-if-exists=.env src/http/serve.ts",
     "arena": "tsx --env-file-if-exists=.env src/arena.ts",
     "bench": "tsx --env-file-if-exists=.env src/bench.ts",
-    "bench": "tsx --env-file-if-exists=.env src/bench.ts",
+    "serve": "tsx --env-file-if-exists=.env src/http/serve.ts",
     "seed": "tsx src/seed/run.ts",
     "test": "node --env-file-if-exists=.env --import tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
