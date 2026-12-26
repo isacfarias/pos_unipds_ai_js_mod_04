@@ -1,0 +1,25 @@
+//implementar o plan-execute.ts seguindo o exemplo abaixo
+//o estado de referencia
+const PEState = Annotation.Root({
+input: Annotation<string>(),
+plan: Annotation<string>(),
+done: Annotation<[string, string][]>({reducer: (a, b) => a.concat(b), default:() => []}),
+answer: Annotation<String>(),
+})
+//o planner - referencia
+const planSchema = z.object({
+ steps: z.array(z.string()).describe("passos curtos, ordenados, executáveis com as ferramentas disponíveis"),
+})
+
+async function planner(state: typeof PEState.State) {
+ const plan = await createModel()
+                     .withStructuredOutput(planSchema)
+                     .invoke(
+                        [["system", PLANNER_PROMPT], ["user", state.input]]
+                     );
+ return { plan: plan.steps }
+}
+
+
+npm run arena -- "quantos alerta criticos estão disparando" --strategies react
+npm run arena -- "abra três incidentes sev2 para os alertas do checkout, payment e catalog, nessa ordem e resolva o primeiro" --strategies plan-and-execute

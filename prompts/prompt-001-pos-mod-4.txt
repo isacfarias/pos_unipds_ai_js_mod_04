@@ -1,0 +1,8 @@
+crie um esquelo de um projeto Node.js chamado notas-api:
+- git inicializado
+- package.json com "type":" module"
+- dependencias: zod; dev: typescript, tsx, @types/node
+- tsconfig.json com target ES2022, module e moduleResolution NodeNext, strict, esModuleInterop, skipLibCheck e forceConsistencCasinglnFileNames true, outDir dist, rootDir src, include ["src]
+- scripts npm: dev = "tsx  scr/index.ts", cli = "tsx src/cli.ts"; test = "node --import tsx  --test "/src/**/*.test.ts; typecheck= tsc --noEmit"
+- .gitignore cobrindo node_modules, .env, .env.*, dist
+Não crie nenhum arquivo em src/ ainda. ao final, rode npm rum typecheck para confirmar que esta tudo válido

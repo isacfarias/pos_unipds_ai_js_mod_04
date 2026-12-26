@@ -1,0 +1,9 @@
+https://www.codegrepper.com/code-examples/actionscript/docker+compose+enable+rabbitmq+enable+plugins
+https://github.com/docker-library/rabbitmq/issues/260
+
+
+docker cp rabbitmq_delayed_message_exchange-20171215-3.6.x.ez {{ID_DO_CONTAINER}}:rabbitmq_delayed_message_exchange-20171215-3.6.x.ez
+docker exec -it {{ID_DO_CONTAINER}} bash
+mv rabbitmq_delayed_message_exchange-20171215-3.6.x.ez /plugins
+rabbitmq-plugins enable rabbitmq_delayed_message_exchange
+

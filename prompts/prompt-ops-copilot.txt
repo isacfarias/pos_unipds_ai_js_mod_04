@@ -1,0 +1,9 @@
+Crie o equeleto de um projeto Node.js chamado "ops-pilot":
+- git inicializado: packages.json com "type":"module"
+- dependencias: zod, @langchain/core, @langchain/openai, @çangchain/langgraph, não instale o dotenv utile a opção nativa do node, express, sequelize, postgres
+- dev: typescript, tsx, @types/node, @types/express, @types/sequelize (caso tenha)
+- scripts: dev = "tsx src/index.ts; arena = "tsx src/arena.ts"; bench = "src/bench.ts"; test = node --import tsx --test \~src/**/*.test.ts\"";typecheck= "tsc --noEmit
+- .gitIgnore: node_modules, .env, env.*, dist
+- env.example com OPENROUTER_API_KEY= E OPENROUTER_MODEL=
+- Não crie arquivos em src/ ainda (apena um vazio para o typecheck), rode nom run typecheck ao final
+

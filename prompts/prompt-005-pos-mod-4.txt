@@ -1,0 +1,16 @@
+crie o arquivo .agent/prompts/tarefas.prompt.md
+---
+mode:agent
+description: Quebra o plano em tarefas pequenas, ordenadas e testaveis.
+---
+
+Gere o task.md da feature indicada (o texto após o comando é o numero ou caminho).
+
+- Leia spec.md e plan.md da feature.
+- Lista numerada em cada tarefa.
+- É pequena o suficiente para um único commit.
+- Tem critério claro de "pronto" (ex: test x passa).
+- Declara dependências, quando houver.
+- Começa com "- [ ]" para marcar o progresso.
+- Ordene por dependência.
+- Não implemente nada. 

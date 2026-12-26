@@ -1,0 +1,57 @@
+use os seguintes exemplos para os códigos de seus respectivos arquivos:
+//refs: exemplo para a factory src/agents/model.ts
+import { ChatOpenAI } from '@langchain/openai';
+
+export function createModel() {
+  return new ChatOpenAI({
+    modelName: process.env.OPENROUTER_MODEL || "",
+    apiKey: process.env.OPENROUTER_API_KEY || "",
+    configuration: {
+      baseURL: "https://openrouter.ai/api/v1"
+    },
+    temperature: 0,
+  });
+}
+
+//refs: src/agents/tools.ts
+import { tool } from "@langchain/core/tools";
+import { z } from "zod";
+import { store } from "./ops-store.ts";
+
+export const listAlerts = tool(
+  async (status) => JSON.stringify(store.listAlerts(status)),
+  {
+    name: "list_alerts",
+    description: "Lista de alertas de monitoramento. Use quando o plantonista perguntar o que esta disparando, o estado dos serviços ou 'como está o plantão'. status: firing | resolved | all",
+    schema: z.object({
+      status: z.enum(["firing", "resolved", "all"]).default("firing"),
+    }),
+  }
+);
+
+//refs: src/agents/react.ts
+import { createAgent } from "langchain";
+
+export const reactStrategy = ReasoningStrategy = {
+  name: "react",
+  async run(input) {
+    const started = Date.now();
+    const agent = createReactAgent({
+      llm: createModel(),
+      tools: opsTools,
+    });
+
+    const result = await agent.invoke(
+      { messages: [{role: "user", content: input }] },
+      { recursionsLimit: 12 }
+    )// guardrails: nada de loop infinito
+    return {
+      answer: lastText(result.messages),
+      trace: toTrace(result.messages),
+      metrics: { 
+        llmCalls: countAiMessages(result.messages), latencyMs: Date.now() - started
+      },
+    }
+ 
+  }
+};

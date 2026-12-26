@@ -1,0 +1,1 @@
+npm run arena -- "faça um resumo do estado do plantão com uma recomentação do que atacar primeiro" --strategies react,reflect:react

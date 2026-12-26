@@ -1,0 +1,28 @@
+Dentro do projeto ops-pilot, crie um NOVO arquivo em .agent/instructions.md (CURTO E FACTUAL)
+
+OpsPilot, copiloto de plantão que genrencia alertas e incidentes de produção; a APO é um agente LangChain/LangGraph sobre OpenRouter.
+
+## Stack
+- Node.js 22 LTS, TypeScript ESM (`"type": "module"`, `strict: true`).
+- Zod para validação na fronteira (HTTP/CLI).
+- Testes com `node:test` via `tsx`.
+- Express com postgres como banco
+
+## Comandos: pegue do @package.json
+
+## Convenções:
+- Camadas não pulam: MVC(Model, Service, Controller).
+- Entrada externa sempre validada com Zod na borda.
+- Erros de domínio são classes próprias traduzidas na borda (HTTP/CLI).
+- Lógica nova nasce acompanhada de teste.
+- `npm run typecheck` e `npm test` sempre verdes.
+- Nunca commitar segredos (secrets) nem ler `.env`.
+
+## Fluxo: 
+- Seguir o fluxo do Spec Kit (Github Copilot)
+- Specs devem ser versionadas
+- Depois crie o .devin/settings.json com a seguinte allow/deny list(para o agent): 
+  allow: npm run, npm run test, npx tsc, node, git status/diff/add/commit;
+  deny: rm -f(necessita de aprovação manual), sudo, git psuh --force e leitura de .env no terminal - git push fica fora da allow list: aprovação manual.
+
+

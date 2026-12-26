@@ -1,0 +1,13 @@
+/speckit.specify nucleo de raciocinio do OpsPilot:
+- interface comun ReasoningStrategy: name + run(input) -> (answer, trace, metrics).
+  trace = eventos tipados (thought | action | observation | plan | critique | answer; action carrega (too, args)).
+  metrics = (||Calls, latencyMs).
+  
+Fabrica unica em src/agents/model.ts lendo OPENROUTER_API_KEY e OPENROUTER_MODEL (baseUrl do OpenRouter), temperature 0.
+- Ferramentas mock em src/agents/tools.ts sobre um store in-memory pré-populado (seed primario: 5 serviços, 6 alertas variados - 3 firing, 3 resolved (crie um script para rodar o seed, e execute ele ao final desse prompt)): list_alerts(status), open_incident(title, service, severity), resolve_incident(id), Schemas zod, banco postgres, utilizando Sequelize
+- Estrategia ReAct em src/agents/react.ts usando o agent ReAct pré-construido do LangGraph com essas tools, capturando o trace completo
+- Estrategia Plan-and-execute em src/agents/plan-and-execute.ts como grafo: planner (saida estruturada: lista de passos), executor(um passo por vez com as tools), replanner (revisa o restante após cada passo; encerra quando não resta nada). Maximo 8 passos
+- Toda estrategia respeita limite de interações e conta chamadas de LLM. Arena minima em src/arena.ts: roda 1+ estrategias sobre o mesmo input e imprime traces e metricas (flags --strategies e --max-interations).
+- Tests: store e formatação de trace (deterministico, sem rede)
+
+  

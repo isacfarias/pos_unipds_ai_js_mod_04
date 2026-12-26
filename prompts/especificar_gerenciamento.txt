@@ -1,0 +1,1 @@
+/especificar gerenciamento de tarefas: criar com titulo, listar (all/open/done), concluir e remover, via HTTP e CLI

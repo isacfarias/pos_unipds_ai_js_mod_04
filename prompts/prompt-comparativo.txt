@@ -1,0 +1,8 @@
+crie src/bench.ts: 3 cenarios x estrategias (react, plan-and-execute), acerto verificado no ESTADO do store após rodar, tabela consolidada.
+flags --scenario e --no-replanner. 
+Cenarios:
+C1 direto: quando alertas criticos estão disparados?
+C2 estruturado: abra três incidentes sev2 para checkout, payment e catalog, nessa mesma ordem, e resolva o primeiro.
+C3 dinâmico: do alertas disparando, abra um incidente para o mais antigo e diga quantos sobraram.
+
+As colunas da tabela são, cenarios, estratégia, acerto, llCalls, latencyMS
