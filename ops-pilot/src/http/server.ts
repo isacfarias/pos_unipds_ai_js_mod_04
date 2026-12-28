@@ -23,7 +23,6 @@ import {
   UnknownStrategyError,
   ValidationError,
 } from "../domain/errors.js";
-import { MemoryStore } from "../models/memory-store.js";
 import type { StorePort } from "../models/store.js";
 import { OperationalService } from "../services/operational-service.js";
 
@@ -43,7 +42,7 @@ export const chatRequestSchema = z.strictObject({
 
 export interface ChatServerDeps {
   registry?: StrategyRegistry; // default: createStrategyRegistry()
-  store?: StorePort; // compartilhado por processo; default: MemoryStore vazio
+  store: StorePort; // injetado pela composição (spec 004: sem fallback p/ memória)
   makeModel?: StrategyFactoryDeps["makeModel"]; // lazy: só roda dentro de run()
   maxIterations?: number;
   maxReflection?: number;
@@ -63,12 +62,12 @@ function errorBody(
   return { error: { code, message, ...(issues ? { issues } : {}) } };
 }
 
-export function createChatServer(deps: ChatServerDeps = {}): Express {
+export function createChatServer(deps: ChatServerDeps): Express {
   const app = express();
   app.use(express.json());
 
   const registry = deps.registry ?? createStrategyRegistry();
-  const store = deps.store ?? new MemoryStore();
+  const store = deps.store;
   const service = new OperationalService(store, {
     createId: () => randomUUID(),
     now: () => new Date(),

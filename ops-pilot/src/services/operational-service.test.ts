@@ -6,13 +6,13 @@ import {
   ServiceNotFoundError,
   ValidationError,
 } from "../domain/errors.js";
-import { MemoryStore } from "../models/memory-store.js";
 import { freshFixtures } from "../seed/fixtures.js";
+import { SqliteOpsStore } from "../store/sqlite-ops-store.js";
 import { fixedClock, sequentialUuids } from "../testing/fake-model.js";
 import { OperationalService } from "./operational-service.js";
 
 async function makeService(clockIso = "2026-02-01T12:00:00.000Z") {
-  const store = new MemoryStore();
+  const store = new SqliteOpsStore(":memory:");
   await store.applyFixtures(freshFixtures());
   const service = new OperationalService(store, {
     createId: sequentialUuids(),
@@ -60,36 +60,43 @@ describe("OperationalService — abrir incidente (US1)", () => {
         service.openIncident({ title: "ok", serviceId: "auth", severity: "urgent" as "low" }),
       ValidationError,
     );
-    assert.equal((await store.listIncidents()).length, 0);
+    assert.equal((await store.listIncidents("all")).length, 0);
   });
 });
 
 describe("OperationalService — resolver incidente (US1)", () => {
-  it("resolve incidente aberto; resolução repetida preserva resolvedAt", async () => {
+  it("resolve incidente aberto com summary; resolução repetida preserva resolvedAt", async () => {
     const { service } = await makeService();
     const incident = await service.openIncident({
       title: "pagamentos fora",
       serviceId: "payments",
       severity: "critical",
     });
-    const resolved = await service.resolveIncident(incident.id);
+    const resolved = await service.resolveIncident(incident.id, "gateway reestabelecido");
     assert.equal(resolved.status, "resolved");
     assert.equal(resolved.resolvedAt, "2026-02-01T12:00:00.000Z");
+    assert.equal(resolved.summary, "gateway reestabelecido");
 
     // Resolução repetida preserva o resolvedAt original (idempotente).
-    const same = await service.resolveIncident(incident.id);
+    const same = await service.resolveIncident(incident.id, "outro resumo");
     assert.equal(same.status, "resolved");
     assert.equal(same.resolvedAt, "2026-02-01T12:00:00.000Z");
+    assert.equal(same.summary, "gateway reestabelecido");
   });
 
-  it("id ausente gera IncidentNotFoundError; id inválido gera ValidationError", async () => {
+  it("id ausente gera IncidentNotFoundError; id inválido ou summary vazio geram ValidationError", async () => {
     const { service } = await makeService();
     await assert.rejects(
-      () => service.resolveIncident("550e8400-e29b-41d4-a716-446655440000"),
+      () => service.resolveIncident("550e8400-e29b-41d4-a716-446655440000", "resumo"),
       IncidentNotFoundError,
     );
     await assert.rejects(
-      () => service.resolveIncident("nao-uuid"),
+      () => service.resolveIncident("nao-uuid", "resumo"),
+      ValidationError,
+    );
+    await assert.rejects(
+      () =>
+        service.resolveIncident("550e8400-e29b-41d4-a716-446655440000", "   "),
       ValidationError,
     );
   });
@@ -101,9 +108,32 @@ describe("OperationalService — resolver incidente (US1)", () => {
       serviceId: "payments",
       severity: "high",
     });
-    await service.resolveIncident(incident.id);
+    await service.resolveIncident(incident.id, "mitigado");
     const alerts = await store.listAlerts();
     assert.equal(alerts.filter((a) => a.status === "firing").length, 3);
     assert.equal(alerts.filter((a) => a.status === "resolved").length, 3);
+  });
+});
+
+describe("OperationalService — listIncidents e listRunbooks (004)", () => {
+  it("listIncidents aplica default open e valida filtro", async () => {
+    const { service } = await makeService();
+    await service.openIncident({ title: "a", serviceId: "auth", severity: "low" });
+    assert.equal((await service.listIncidents()).length, 1);
+    assert.equal((await service.listIncidents("resolved")).length, 0);
+    await assert.rejects(
+      () => service.listIncidents("firing" as "open"),
+      ValidationError,
+    );
+  });
+
+  it("listRunbooks retorna runbooks do serviço e falha para inexistente", async () => {
+    const { service } = await makeService();
+    assert.equal((await service.listRunbooks("payments")).length, 2);
+    assert.equal((await service.listRunbooks("orders")).length, 0);
+    await assert.rejects(
+      () => service.listRunbooks("fantasma"),
+      ServiceNotFoundError,
+    );
   });
 });

@@ -4,33 +4,72 @@ import { z } from "zod";
 import type { OperationalService } from "../services/operational-service.js";
 import {
   alertStatusSchema,
+  incidentStatusFilterSchema,
   severitySchema,
   serviceIdSchema,
   type Alert,
   type Incident,
+  type Runbook,
 } from "../models/entities.js";
 
 // Tools LangChain (contracts §3): validação Zod strict na borda, chamam
-// OperationalService — nunca tocam Maps/ORM nem configuram modelo no import.
+// OperationalService — nunca tocam Maps/SQLite nem configuram modelo no import.
+// Descrições seguem as 6 regras: nome claro, quando usar, .describe() em cada
+// campo, enums explícitos, defaults documentados e retorno esperado.
 
 export const listAlertsInputSchema = z.strictObject({
-  status: alertStatusSchema,
+  status: alertStatusSchema.describe(
+    "Status dos alertas a listar: 'firing' (disparando agora) ou 'resolved' (já normalizados). Obrigatório.",
+  ),
+});
+
+export const listIncidentsInputSchema = z.strictObject({
+  status: incidentStatusFilterSchema
+    .default("open")
+    .describe(
+      "Filtro de status: 'open' (padrão — incidentes em aberto), 'resolved' (histórico de resolvidos) ou 'all' (todos).",
+    ),
 });
 
 export const openIncidentToolInputSchema = z.strictObject({
-  title: z.string().trim().min(1).max(200),
-  service: serviceIdSchema,
-  severity: severitySchema,
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe("Título curto e descritivo do incidente (1–200 caracteres)."),
+  service: serviceIdSchema.describe(
+    "Slug do serviço afetado (ex.: 'payments', 'auth'). Deve existir no catálogo.",
+  ),
+  severity: severitySchema.describe(
+    "Severidade do incidente: 'low', 'medium', 'high' ou 'critical'.",
+  ),
 });
 
 export const resolveIncidentInputSchema = z.strictObject({
-  id: z.uuid(),
+  id: z.uuid().describe("UUID do incidente aberto a resolver."),
+  summary: z
+    .string()
+    .trim()
+    .min(1)
+    .max(1000)
+    .describe(
+      "Resumo obrigatório da resolução: o que foi feito para mitigar/corrigir (1–1000 caracteres).",
+    ),
+});
+
+export const consultarRunbookInputSchema = z.strictObject({
+  service: serviceIdSchema.describe(
+    "Slug do serviço cujo runbook se deseja consultar (ex.: 'payments', 'auth').",
+  ),
 });
 
 export const OPS_TOOL_SCHEMAS = {
   list_alerts: listAlertsInputSchema,
+  list_incidents: listIncidentsInputSchema,
   open_incident: openIncidentToolInputSchema,
   resolve_incident: resolveIncidentInputSchema,
+  consultar_runbook: consultarRunbookInputSchema,
 } as const;
 
 export type OpsToolName = keyof typeof OPS_TOOL_SCHEMAS;
@@ -54,6 +93,14 @@ export interface IncidentDTO {
   status: Incident["status"];
   createdAt: string;
   resolvedAt: string | null;
+  summary: string | null;
+}
+
+export interface RunbookDTO {
+  id: string;
+  service: string;
+  title: string;
+  steps: string[];
 }
 
 const toAlertDTO = (alert: Alert): AlertDTO => ({
@@ -72,6 +119,14 @@ const toIncidentDTO = (incident: Incident): IncidentDTO => ({
   status: incident.status,
   createdAt: incident.createdAt,
   resolvedAt: incident.resolvedAt,
+  summary: incident.summary,
+});
+
+const toRunbookDTO = (runbook: Runbook): RunbookDTO => ({
+  id: runbook.id,
+  service: runbook.serviceId,
+  title: runbook.title,
+  steps: runbook.steps,
 });
 
 // Serializa chamadas: mesmo que o provedor emita múltiplos tool_calls,
@@ -97,8 +152,22 @@ export function createOpsTools(
     {
       name: "list_alerts",
       description:
-        "Lista alertas de monitoramento por status. Use quando o plantonista perguntar o que está disparando, o estado dos serviços ou como está o plantão.",
+        "Lista alertas de monitoramento filtrados por status ('firing' ou 'resolved'). Use quando o plantonista perguntar o que está disparando, o estado dos serviços ou como está o plantão. Retorna { alerts } ordenadas por id. Somente leitura: não lista incidentes (use list_incidents) nem abre chamados (use open_incident).",
       schema: listAlertsInputSchema,
+    },
+  );
+
+  const listIncidents = tool(
+    serialize(async (input: z.infer<typeof listIncidentsInputSchema>) =>
+      JSON.stringify({
+        incidents: (await service.listIncidents(input.status)).map(toIncidentDTO),
+      }),
+    ),
+    {
+      name: "list_incidents",
+      description:
+        "Lista incidentes de produção registrados, filtrados por status. Use quando o plantonista perguntar quais incidentes estão abertos (default 'open'), o histórico de resolvidos ('resolved') ou todos ('all'). Retorna { incidents } com id, título, serviço, severidade, datas e summary. Somente leitura: para registrar um incidente novo use open_incident; para concluir um existente use resolve_incident.",
+      schema: listIncidentsInputSchema,
     },
   );
 
@@ -117,7 +186,7 @@ export function createOpsTools(
     {
       name: "open_incident",
       description:
-        "Abre um incidente de produção para um serviço existente. Retorna o incidente criado com status open.",
+        "Abre um incidente de produção NOVO para um serviço existente, com título e severidade informados. Use apenas quando o plantonista pedir para registrar/escalar um problema — nunca para consultar incidentes (use list_incidents) nem para encerrá-los (use resolve_incident). Retorna { incident } criado com status 'open'.",
       schema: openIncidentToolInputSchema,
     },
   );
@@ -125,16 +194,35 @@ export function createOpsTools(
   const resolveIncident = tool(
     serialize(async (input: z.infer<typeof resolveIncidentInputSchema>) =>
       JSON.stringify({
-        incident: toIncidentDTO(await service.resolveIncident(input.id)),
+        incident: toIncidentDTO(
+          await service.resolveIncident(input.id, input.summary),
+        ),
       }),
     ),
     {
       name: "resolve_incident",
       description:
-        "Resolve um incidente aberto pelo id (UUID). Idempotente quando já resolvido.",
+        "Conclui um incidente aberto pelo UUID, registrando o resumo obrigatório da resolução (o que foi feito). Use quando o plantonista confirmar que o problema foi mitigado/corrigido — nunca para abrir (open_incident) ou consultar (list_incidents). Idempotente: incidente já resolvido retorna o registro original. Retorna { incident } com status 'resolved', resolvedAt e summary preenchidos.",
       schema: resolveIncidentInputSchema,
     },
   );
 
-  return [listAlerts, openIncident, resolveIncident];
+  const consultarRunbook = tool(
+    serialize(async (input: z.infer<typeof consultarRunbookInputSchema>) => {
+      const runbooks = await service.listRunbooks(input.service);
+      return JSON.stringify(
+        runbooks.length === 0
+          ? { runbooks: [], message: `nenhum runbook cadastrado para ${input.service}` }
+          : { runbooks: runbooks.map(toRunbookDTO) },
+      );
+    }),
+    {
+      name: "consultar_runbook",
+      description:
+        "Consulta os runbooks (procedimentos operacionais com passos ordenados) de um serviço. Use quando o plantonista pedir como agir diante de um alerta ou incidente em um serviço específico. Retorna { runbooks } com título e passos; lista vazia com mensagem quando o serviço não tem runbook. Somente leitura.",
+      schema: consultarRunbookInputSchema,
+    },
+  );
+
+  return [listAlerts, listIncidents, openIncident, resolveIncident, consultarRunbook];
 }

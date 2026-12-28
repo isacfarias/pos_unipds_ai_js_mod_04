@@ -5,3 +5,13 @@ curl -s localhost:3000/chat -X POST -H "Content-Type: application/json" \
 
 curl -s localhost:3000/chat -X POST -H "Content-Type: application/json" \
 -d '{"message": "abra um incidente sev2 para o catalog", "strategy": "react", "reflect": true}' | jq '{answer, llCalls: .metrics.llmCalls}'
+
+--------------------------------------------------------------------------------------
+
+curl -s localhost:3000/chat -X POST -H "Content-Type: application/json" \
+-d '{"message": "o p99 do checkout passou de 2 segundos, abra um incidente sev2"}' | jq -r'{.answer}'
+
+--------------------------------------------------------------------------------------
+
+curl -s localhost:3000/chat -X POST -H "Content-Type: application/json" \
+-d '{"message": "Quais incidentes estão abertos"}' | jq -r'{.answer}'

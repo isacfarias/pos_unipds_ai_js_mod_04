@@ -14,7 +14,11 @@ import {
   type Service,
 } from "./entities.js";
 
-const service: Service = { id: "api-gateway", name: "API Gateway" };
+const service: Service = {
+  id: "api-gateway",
+  name: "API Gateway",
+  tier: "high",
+};
 
 const alert: Alert = {
   id: "alert-001",
@@ -33,6 +37,7 @@ const openIncident: Incident = {
   status: "open",
   createdAt: "2026-01-01T00:00:00.000Z",
   resolvedAt: null,
+  summary: null,
 };
 
 describe("serviceSchema (data-model.md: Service)", () => {
@@ -78,8 +83,22 @@ describe("incidentSchema (data-model.md: Incident)", () => {
       ...openIncident,
       status: "resolved" as const,
       resolvedAt: "2026-01-02T00:00:00.000Z",
+      summary: "latência normalizada",
     };
     assert.deepEqual(incidentSchema.parse(resolved), resolved);
+  });
+
+  it("exige summary quando resolved e proíbe quando open", () => {
+    assert.throws(() =>
+      incidentSchema.parse({
+        ...openIncident,
+        status: "resolved",
+        resolvedAt: "2026-01-02T00:00:00.000Z",
+      }),
+    );
+    assert.throws(() =>
+      incidentSchema.parse({ ...openIncident, summary: "x" }),
+    );
   });
 
   it("exige resolvedAt quando resolved e proíbe quando open", () => {

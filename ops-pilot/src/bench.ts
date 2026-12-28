@@ -85,10 +85,13 @@ interface ScenarioDef {
 }
 
 // C2 usa serviços fora das fixtures — semeados aditivamente por cenário.
-const C2_SERVICES: Service[] = ["checkout", "payment", "catalog"].map((id) => ({
-  id,
-  name: id,
-}));
+const C2_SERVICES: Service[] = (
+  [
+    ["checkout", "high"],
+    ["payment", "critical"],
+    ["catalog", "medium"],
+  ] as const
+).map(([id, tier]) => ({ id, name: id, tier }));
 
 const SCENARIOS: ScenarioDef[] = [
   {

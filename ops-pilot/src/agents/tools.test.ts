@@ -3,22 +3,28 @@ import { describe, it } from "node:test";
 import type { DynamicStructuredTool } from "@langchain/core/tools";
 
 import { IncidentNotFoundError, ServiceNotFoundError } from "../domain/errors.js";
-import { MemoryStore } from "../models/memory-store.js";
 import { freshFixtures } from "../seed/fixtures.js";
 import { OperationalService } from "../services/operational-service.js";
+import { SqliteOpsStore } from "../store/sqlite-ops-store.js";
 import { fixedClock, sequentialUuids } from "../testing/fake-model.js";
 import {
+  consultarRunbookInputSchema,
   createOpsTools,
   listAlertsInputSchema,
+  listIncidentsInputSchema,
   openIncidentToolInputSchema,
   OPS_TOOL_SCHEMAS,
   resolveIncidentInputSchema,
   type AlertDTO,
   type IncidentDTO,
+  type RunbookDTO,
 } from "./tools.js";
 
+// Suites de tools rodam sobre SqliteOpsStore(":memory:") — o mesmo
+// comportamento do store real de produção (spec FR-012).
+
 async function makeTools() {
-  const store = new MemoryStore();
+  const store = new SqliteOpsStore(":memory:");
   await store.applyFixtures(freshFixtures());
   const service = new OperationalService(store, {
     createId: sequentialUuids(),
@@ -36,6 +42,7 @@ describe("schemas strict das tools (contratos §3)", () => {
       listAlertsInputSchema.parse({ status: "firing", extra: 1 }),
     );
     assert.throws(() => listAlertsInputSchema.parse({ status: "all" }));
+    assert.throws(() => listIncidentsInputSchema.parse({ status: "firing" }));
     assert.throws(() =>
       openIncidentToolInputSchema.parse({
         title: "x",
@@ -46,11 +53,24 @@ describe("schemas strict das tools (contratos §3)", () => {
     assert.throws(() =>
       resolveIncidentInputSchema.parse({ id: "123", foo: true }),
     );
+    assert.throws(() => consultarRunbookInputSchema.parse({ service: "AUTH_" }));
   });
 
-  it("OPS_TOOL_SCHEMAS expõe os três nomes de ferramenta", () => {
+  it("list_incidents usa 'open' como default e resolve_incident exige summary", () => {
+    assert.equal(listIncidentsInputSchema.parse({}).status, "open");
+    assert.equal(
+      resolveIncidentInputSchema.safeParse({
+        id: "550e8400-e29b-41d4-a716-446655440000",
+      }).success,
+      false,
+    );
+  });
+
+  it("OPS_TOOL_SCHEMAS expõe os cinco nomes de ferramenta", () => {
     assert.deepEqual(Object.keys(OPS_TOOL_SCHEMAS).sort(), [
+      "consultar_runbook",
       "list_alerts",
+      "list_incidents",
       "open_incident",
       "resolve_incident",
     ]);
@@ -80,9 +100,49 @@ describe("tools sobre OperationalService (US1)", () => {
     assert.equal(out.incident.status, "open");
     assert.equal(out.incident.service, "auth");
     assert.equal(out.incident.resolvedAt, null);
+    assert.equal(out.incident.summary, null);
   });
 
-  it("resolve_incident resolve e falha traduzida para ID ausente", async () => {
+  it("list_incidents filtra open/resolved/all com default open", async () => {
+    const { tools } = await makeTools();
+    const open = JSON.parse(
+      (await toolByName(tools, "open_incident").invoke({
+        title: "fila travada",
+        service: "orders",
+        severity: "high",
+      })) as string,
+    ) as { incident: IncidentDTO };
+    const second = JSON.parse(
+      (await toolByName(tools, "open_incident").invoke({
+        title: "latência gateway",
+        service: "api-gateway",
+        severity: "medium",
+      })) as string,
+    ) as { incident: IncidentDTO };
+    await toolByName(tools, "resolve_incident").invoke({
+      id: second.incident.id,
+      summary: "gateway reiniciado",
+    });
+
+    const def = JSON.parse(
+      (await toolByName(tools, "list_incidents").invoke({})) as string,
+    ) as { incidents: IncidentDTO[] };
+    assert.equal(def.incidents.length, 1);
+    assert.equal(def.incidents[0].id, open.incident.id);
+
+    const resolved = JSON.parse(
+      (await toolByName(tools, "list_incidents").invoke({ status: "resolved" })) as string,
+    ) as { incidents: IncidentDTO[] };
+    assert.equal(resolved.incidents.length, 1);
+    assert.equal(resolved.incidents[0].summary, "gateway reiniciado");
+
+    const all = JSON.parse(
+      (await toolByName(tools, "list_incidents").invoke({ status: "all" })) as string,
+    ) as { incidents: IncidentDTO[] };
+    assert.equal(all.incidents.length, 2);
+  });
+
+  it("resolve_incident exige summary, resolve e falha traduzida para ID ausente", async () => {
     const { tools } = await makeTools();
     const open = JSON.parse(
       (await toolByName(tools, "open_incident").invoke({
@@ -92,18 +152,25 @@ describe("tools sobre OperationalService (US1)", () => {
       })) as string,
     ) as { incident: IncidentDTO };
 
+    await assert.rejects(() =>
+      toolByName(tools, "resolve_incident").invoke({ id: open.incident.id }),
+    );
+
     const resolved = JSON.parse(
       (await toolByName(tools, "resolve_incident").invoke({
         id: open.incident.id,
+        summary: "consumer reiniciado",
       })) as string,
     ) as { incident: IncidentDTO };
     assert.equal(resolved.incident.status, "resolved");
+    assert.equal(resolved.incident.summary, "consumer reiniciado");
     assert.notEqual(resolved.incident.resolvedAt, null);
 
     await assert.rejects(
       () =>
         toolByName(tools, "resolve_incident").invoke({
           id: "550e8400-e29b-41d4-a716-446655440000",
+          summary: "x",
         }),
       IncidentNotFoundError,
     );
@@ -118,6 +185,27 @@ describe("tools sobre OperationalService (US1)", () => {
     );
   });
 
+  it("consultar_runbook retorna passos ordenados ou mensagem de ausência", async () => {
+    const { tools } = await makeTools();
+    const payments = JSON.parse(
+      (await toolByName(tools, "consultar_runbook").invoke({ service: "payments" })) as string,
+    ) as { runbooks: RunbookDTO[] };
+    assert.equal(payments.runbooks.length, 2);
+    assert.ok(payments.runbooks[0].steps.length > 1);
+    assert.equal(payments.runbooks[0].service, "payments");
+
+    const empty = JSON.parse(
+      (await toolByName(tools, "consultar_runbook").invoke({ service: "orders" })) as string,
+    ) as { runbooks: RunbookDTO[]; message: string };
+    assert.equal(empty.runbooks.length, 0);
+    assert.match(empty.message, /nenhum runbook/);
+
+    await assert.rejects(
+      () => toolByName(tools, "consultar_runbook").invoke({ service: "fantasma" }),
+      ServiceNotFoundError,
+    );
+  });
+
   it("erro de schema não produz mutação no store", async () => {
     const { tools, store } = await makeTools();
     await assert.rejects(() =>
@@ -128,6 +216,7 @@ describe("tools sobre OperationalService (US1)", () => {
         extra: true,
       }),
     );
-    assert.equal((await store.listIncidents()).length, 0);
+    assert.equal((await store.listIncidents("all")).length, 0);
+    store.close();
   });
 });

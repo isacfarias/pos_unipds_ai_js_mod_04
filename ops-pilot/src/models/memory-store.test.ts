@@ -21,6 +21,7 @@ const openIncident = (overrides: Partial<Incident> = {}): Incident => ({
   status: "open",
   createdAt: "2026-02-01T00:00:00.000Z",
   resolvedAt: null,
+  summary: null,
   ...overrides,
 });
 
@@ -94,15 +95,19 @@ describe("MemoryStore — incidentes e transições (US1)", () => {
     const resolved = await store.resolveIncident(
       incident.id,
       "2026-02-01T01:00:00.000Z",
+      "causa raiz corrigida",
     );
     assert.equal(resolved.status, "resolved");
     assert.equal(resolved.resolvedAt, "2026-02-01T01:00:00.000Z");
+    assert.equal(resolved.summary, "causa raiz corrigida");
 
     const again = await store.resolveIncident(
       incident.id,
       "2026-02-02T00:00:00.000Z",
+      "outro resumo",
     );
     assert.equal(again.resolvedAt, "2026-02-01T01:00:00.000Z");
+    assert.equal(again.summary, "causa raiz corrigida");
   });
 
   it("id inexistente lança IncidentNotFoundError", async () => {
@@ -112,6 +117,7 @@ describe("MemoryStore — incidentes e transições (US1)", () => {
         store.resolveIncident(
           "550e8400-e29b-41d4-a716-446655440000",
           "2026-02-01T00:00:00.000Z",
+          "x",
         ),
       IncidentNotFoundError,
     );
@@ -135,7 +141,7 @@ describe("MemoryStore — applyFixtures atômico (StorePort)", () => {
     alerts[1].status = "resolved";
     alerts[5].id = "alert-999";
     await assert.rejects(
-      () => store.applyFixtures({ services: fixtures.services, alerts }),
+      () => store.applyFixtures({ ...fixtures, alerts }),
       SeedConflictError,
     );
     // alert-999 nunca foi inserido: lote não aplicado parcialmente.
@@ -147,9 +153,9 @@ describe("MemoryStore — applyFixtures atômico (StorePort)", () => {
     const store = await seededStore();
     const fixtures = freshFixtures();
     const services = fixtures.services.map((s) => ({ ...s }));
-    services[0] = { id: "novo-servico", name: "Payments" };
+    services[0] = { id: "novo-servico", name: "Payments", tier: "low" };
     await assert.rejects(
-      () => store.applyFixtures({ services, alerts: fixtures.alerts }),
+      () => store.applyFixtures({ ...fixtures, services }),
       SeedConflictError,
     );
     assert.equal((await store.listServices()).length, 5);
@@ -159,9 +165,9 @@ describe("MemoryStore — applyFixtures atômico (StorePort)", () => {
     const store = new MemoryStore();
     const fixtures = freshFixtures();
     const services = fixtures.services.map((s) => ({ ...s }));
-    services.push({ id: "auth", name: "Auth duplicado" });
+    services.push({ id: "auth", name: "Auth duplicado", tier: "low" });
     await assert.rejects(
-      () => store.applyFixtures({ services, alerts: fixtures.alerts }),
+      () => store.applyFixtures({ ...fixtures, services }),
       SeedConflictError,
     );
     assert.equal((await store.listServices()).length, 0);
@@ -170,7 +176,7 @@ describe("MemoryStore — applyFixtures atômico (StorePort)", () => {
     const alerts = orfao.alerts.map((a) => ({ ...a }));
     alerts[0].serviceId = "inexistente";
     await assert.rejects(
-      () => store.applyFixtures({ services: orfao.services, alerts }),
+      () => store.applyFixtures({ ...orfao, alerts }),
       SeedConflictError,
     );
     assert.equal((await store.listAlerts()).length, 0);

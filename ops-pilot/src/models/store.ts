@@ -1,21 +1,24 @@
-import type { Alert, AlertStatus, Incident, Service } from "./entities.js";
+import type { Alert, AlertStatus, Incident, IncidentStatusFilter, Runbook, Service } from "./entities.js";
 
-// Contrato assíncrono (data-model.md: StorePort). Sem tipos Sequelize ou detalhes
-// de Maps: services consomem esta porta; CLI/tools nunca tocam o store direto.
+// Contrato assíncrono (data-model.md: StorePort). Sem tipos de driver ou
+// detalhes de Maps: services consomem esta porta; CLI/tools nunca tocam
+// o store direto.
 
 export interface SeedFixtures {
   readonly services: readonly Service[];
   readonly alerts: readonly Alert[];
+  readonly runbooks: readonly Runbook[];
 }
 
 export interface StorePort {
   listServices(): Promise<Service[]>;
   listAlerts(status?: AlertStatus): Promise<Alert[]>;
-  listIncidents(): Promise<Incident[]>;
+  listIncidents(status?: IncidentStatusFilter): Promise<Incident[]>;
   getService(id: string): Promise<Service | undefined>;
   getIncident(id: string): Promise<Incident | undefined>;
   createIncident(incident: Incident): Promise<Incident>;
-  resolveIncident(id: string, resolvedAt: string): Promise<Incident>;
+  resolveIncident(id: string, resolvedAt: string, summary: string): Promise<Incident>;
+  listRunbooks(serviceId: string): Promise<Runbook[]>;
 
   /**
    * Inserção/verificação atômica de fixtures: valida o lote completo antes de

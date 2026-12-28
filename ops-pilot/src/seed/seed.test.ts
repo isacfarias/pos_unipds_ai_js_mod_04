@@ -3,6 +3,10 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { describe, it } from "node:test";
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { runSeed } from "../controllers/seed-controller.js";
 import { SeedConflictError } from "../domain/errors.js";
 import { MemoryStore } from "../models/memory-store.js";
@@ -70,7 +74,7 @@ describe("SeedService", () => {
     await new SeedService(store).seed();
     const base = freshFixtures();
     const divergent = {
-      services: base.services,
+      ...base,
       alerts: [
         { ...base.alerts[0], description: "mudou" },
         ...base.alerts.slice(1),
@@ -94,27 +98,49 @@ describe("SeedService", () => {
 });
 
 describe("seed controller + subprocesso", () => {
-  it("imprime contagens e aviso de volatilidade, retornando 0", async () => {
+  it("imprime contagens do sqlite, retornando 0", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opspilot-seed-"));
     const lines: string[] = [];
-    const code = await runSeed({ print: (line) => lines.push(line) });
+    const code = await runSeed({
+      print: (line) => lines.push(line),
+      dbPath: join(dir, "opspilot.db"),
+    });
     const out = lines.join("\n");
     assert.equal(code, 0);
-    assert.match(out, /storage=in-memory volatile=true/);
+    assert.match(out, /storage=sqlite/);
     assert.match(out, /services=5/);
     assert.match(out, /alerts=6/);
     assert.match(out, /incidents=0/);
+    assert.match(out, /runbooks=3/);
     assert.match(out, /firing=3/);
     assert.match(out, /resolved=3/);
-    assert.match(out, /volátil|descartados ao encerrar/);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("segunda execução é idempotente: inserted=0", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opspilot-seed-"));
+    const dbPath = join(dir, "opspilot.db");
+    const lines: string[] = [];
+    const print = (line: string) => lines.push(line);
+    assert.equal(await runSeed({ print, dbPath }), 0);
+    assert.equal(await runSeed({ print, dbPath }), 0);
+    const out = lines.join("\n");
+    assert.match(out, /inserted services=0 alerts=0 runbooks=0/);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it("src/seed/run.ts roda sem segredos e sai 0", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opspilot-seed-"));
     const { stdout } = await execFileAsync(
       process.execPath,
       ["--import", "tsx", "src/seed/run.ts"],
-      { cwd: new URL("../..", import.meta.url).pathname },
+      {
+        cwd: new URL("../..", import.meta.url).pathname,
+        env: { ...process.env, OPSPILOT_DB: join(dir, "opspilot.db") },
+      },
     );
     assert.match(stdout, /services=5/);
-    assert.match(stdout, /storage=in-memory volatile=true/);
+    assert.match(stdout, /storage=sqlite/);
+    rmSync(dir, { recursive: true, force: true });
   });
 });
