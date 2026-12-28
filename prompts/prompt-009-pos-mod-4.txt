@@ -1,0 +1,11 @@
+/speckit.specify Tool de status de provedores externos:
+- Tool check_provider_status em src/agents/tools.ts: consulta a status page publica do provedor via API statuspage.io (sem chaves):
+ github: https://www.githubstatus.com/api/v2/status.json
+ cloudflare: https://www.cloudflarestatus.com/api/v2/status.json
+ Paramentro provider (enum: github|cloudflare, default: "github", .describe() explicando)
+ Descrição orientada a quando usar : suspeita de problema externo, "é o nosso ou do provedor?", dependencia fora do ar.
+- Resiliencia: timeout de 5s via AbortSignal.timeout, falha de rede ou 5xx, UMA nova tentativa; resposta validada com zod ({status: {indicador, description }});
+qualquer falha final retorna string de erro legivel como resultado da tool (erro é observação - nunca lançar exceção para fora da tool).
+- Retorno compacto (indicador + descrição, uma linha), para não inflar o contexto.
+- Teste: a função de fetch é injetavel; testes cobrem sucesso, timeout e resposta invalida sem uso de rede (fake fetch)
+

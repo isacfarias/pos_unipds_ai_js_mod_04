@@ -7,7 +7,9 @@ import { freshFixtures } from "../seed/fixtures.js";
 import { OperationalService } from "../services/operational-service.js";
 import { SqliteOpsStore } from "../store/sqlite-ops-store.js";
 import { fixedClock, sequentialUuids } from "../testing/fake-model.js";
+import type { ProviderFetch } from "./provider-status.js";
 import {
+  checkProviderStatusInputSchema,
   consultarRunbookInputSchema,
   createOpsTools,
   listAlertsInputSchema,
@@ -23,14 +25,14 @@ import {
 // Suites de tools rodam sobre SqliteOpsStore(":memory:") — o mesmo
 // comportamento do store real de produção (spec FR-012).
 
-async function makeTools() {
+async function makeTools(providerFetch?: ProviderFetch) {
   const store = new SqliteOpsStore(":memory:");
   await store.applyFixtures(freshFixtures());
   const service = new OperationalService(store, {
     createId: sequentialUuids(),
     now: fixedClock(),
   });
-  return { tools: createOpsTools(service), store };
+  return { tools: createOpsTools(service, { providerFetch }), store };
 }
 
 const toolByName = (tools: DynamicStructuredTool[], name: string) =>
@@ -66,14 +68,25 @@ describe("schemas strict das tools (contratos §3)", () => {
     );
   });
 
-  it("OPS_TOOL_SCHEMAS expõe os cinco nomes de ferramenta", () => {
+  it("OPS_TOOL_SCHEMAS expõe os seis nomes de ferramenta", () => {
     assert.deepEqual(Object.keys(OPS_TOOL_SCHEMAS).sort(), [
+      "check_provider_status",
       "consultar_runbook",
       "list_alerts",
       "list_incidents",
       "open_incident",
       "resolve_incident",
     ]);
+  });
+
+  it("check_provider_status usa 'github' como default e rejeita provider fora do enum", () => {
+    assert.equal(checkProviderStatusInputSchema.parse({}).provider, "github");
+    assert.throws(() =>
+      checkProviderStatusInputSchema.parse({ provider: "gitlab" }),
+    );
+    assert.throws(() =>
+      checkProviderStatusInputSchema.parse({ provider: "github", extra: 1 }),
+    );
   });
 });
 
@@ -204,6 +217,28 @@ describe("tools sobre OperationalService (US1)", () => {
       () => toolByName(tools, "consultar_runbook").invoke({ service: "fantasma" }),
       ServiceNotFoundError,
     );
+  });
+
+  it("check_provider_status retorna linha compacta e erro legível sem exceção", async () => {
+    const ok: ProviderFetch = async () =>
+      new Response(
+        JSON.stringify({
+          status: { indicator: "none", description: "All Systems Operational" },
+        }),
+        { status: 200 },
+      );
+    const { tools } = await makeTools(ok);
+    const out = await toolByName(tools, "check_provider_status").invoke({});
+    assert.equal(out, "github: none — All Systems Operational");
+
+    const failing: ProviderFetch = async () => {
+      throw new TypeError("fetch failed");
+    };
+    const { tools: tools2 } = await makeTools(failing);
+    const out2 = await toolByName(tools2, "check_provider_status").invoke({
+      provider: "cloudflare",
+    });
+    assert.equal(out2, "cloudflare status indisponível: falha de rede");
   });
 
   it("erro de schema não produz mutação no store", async () => {

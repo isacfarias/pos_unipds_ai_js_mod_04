@@ -3,6 +3,11 @@ import { z } from "zod";
 
 import type { OperationalService } from "../services/operational-service.js";
 import {
+  fetchProviderStatus,
+  providerSchema,
+  type ProviderFetch,
+} from "./provider-status.js";
+import {
   alertStatusSchema,
   incidentStatusFilterSchema,
   severitySchema,
@@ -64,12 +69,21 @@ export const consultarRunbookInputSchema = z.strictObject({
   ),
 });
 
+export const checkProviderStatusInputSchema = z.strictObject({
+  provider: providerSchema
+    .default("github")
+    .describe(
+      "Provedor a consultar na status page pública: 'github' (padrão) ou 'cloudflare'.",
+    ),
+});
+
 export const OPS_TOOL_SCHEMAS = {
   list_alerts: listAlertsInputSchema,
   list_incidents: listIncidentsInputSchema,
   open_incident: openIncidentToolInputSchema,
   resolve_incident: resolveIncidentInputSchema,
   consultar_runbook: consultarRunbookInputSchema,
+  check_provider_status: checkProviderStatusInputSchema,
 } as const;
 
 export type OpsToolName = keyof typeof OPS_TOOL_SCHEMAS;
@@ -131,8 +145,13 @@ const toRunbookDTO = (runbook: Runbook): RunbookDTO => ({
 
 // Serializa chamadas: mesmo que o provedor emita múltiplos tool_calls,
 // a execução passa por uma fila de concorrência 1 por conjunto de tools.
+export interface OpsToolsDeps {
+  providerFetch?: ProviderFetch; // injetável: testes usam fake (spec 005)
+}
+
 export function createOpsTools(
   service: OperationalService,
+  deps: OpsToolsDeps = {},
 ): DynamicStructuredTool[] {
   let queue: Promise<unknown> = Promise.resolve();
   const serialize =
@@ -224,5 +243,24 @@ export function createOpsTools(
     },
   );
 
-  return [listAlerts, listIncidents, openIncident, resolveIncident, consultarRunbook];
+  const checkProviderStatus = tool(
+    serialize(async (input: z.infer<typeof checkProviderStatusInputSchema>) =>
+      fetchProviderStatus(input.provider, deps.providerFetch ?? fetch),
+    ),
+    {
+      name: "check_provider_status",
+      description:
+        "Consulta a status page pública de um provedor externo (GitHub ou Cloudflare). Use quando houver suspeita de problema externo — para responder 'é o nosso serviço ou o do provedor?' ou verificar se uma dependência está fora do ar. Retorna uma linha 'provider: indicator — description' (ex.: 'github: none — All Systems Operational'); em falha de consulta retorna mensagem legível 'provider status indisponível: motivo' — nunca lança exceção. Não consulta alertas internos (use list_alerts) nem incidentes (use list_incidents).",
+      schema: checkProviderStatusInputSchema,
+    },
+  );
+
+  return [
+    listAlerts,
+    listIncidents,
+    openIncident,
+    resolveIncident,
+    consultarRunbook,
+    checkProviderStatus,
+  ];
 }
