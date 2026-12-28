@@ -4,14 +4,20 @@ curl -s localhost:3000/chat -X POST -H "Content-Type: application/json" \
 --------------------------------------------------------------------------------------
 
 curl -s localhost:3000/chat -X POST -H "Content-Type: application/json" \
--d '{"message": "abra um incidente sev2 para o catalog", "strategy": "react", "reflect": true}' | jq '{answer, llCalls: .metrics.llmCalls}'
+-d '{"message": "abra um incidente high para o catalog", "strategy": "react", "reflect": true}' | jq '{answer, llCalls: .metrics.llmCalls}'
 
 --------------------------------------------------------------------------------------
 
 curl -s localhost:3000/chat -X POST -H "Content-Type: application/json" \
--d '{"message": "o p99 do checkout passou de 2 segundos, abra um incidente sev2"}' | jq -r'{.answer}'
+-d '{"message": "o p99 do api-gateway passou de 2 segundos, abra um incidente high"}' | jq -r '.answer'
 
 --------------------------------------------------------------------------------------
 
 curl -s localhost:3000/chat -X POST -H "Content-Type: application/json" \
--d '{"message": "Quais incidentes estão abertos"}' | jq -r'{.answer}'
+-d '{"message": "Quais incidentes estão abertos"}' | jq -r '.answer'
+
+
+--------------------------------------------------------------------------------------
+
+curl -s localhost:3000/chat -X POST -H "Content-Type: application/json" \
+-d '{"message": "O pagamento esta falhando - é problema nosso ou do provedor ? se for nosso, abra um incidente high", "strategy": "react"}' | jq -r '.answer'
